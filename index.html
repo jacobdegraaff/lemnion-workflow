@@ -19,6 +19,7 @@
     --radius:14px;
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  [hidden]{display:none !important}
   html,body{height:100%}
   body{
     margin:0;background:var(--offwhite);color:var(--green);
@@ -119,12 +120,28 @@
     border-top:1px solid var(--line);font-size:11.5px;color:var(--muted);flex-wrap:wrap;
   }
   footer .pill{background:var(--pale);color:var(--green);border-radius:999px;padding:3px 9px;font-weight:600}
+  .collab{display:flex;align-items:center;gap:8px;margin-left:6px}
+  .cdot{width:9px;height:9px;border-radius:50%;background:#C9D3C7;flex:none}
+  .cdot.on{background:var(--accent);box-shadow:0 0 0 3px rgba(127,191,58,.2)}
+  .cdot.connecting{background:#D9A93A;animation:pulse 1.3s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+  #collabText{font-size:12.5px;color:var(--muted);white-space:nowrap}
+  .zoomgroup{display:inline-flex;gap:6px;align-items:center}
+  footer .tb{height:28px;padding:0 10px;font-size:12px}
+  .toast{
+    position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(12px);
+    background:var(--green);color:#fff;padding:10px 18px;border-radius:999px;font-size:13px;font-weight:600;
+    opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:99;
+  }
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
   @media (max-width:760px){
     header{padding:10px 14px 8px;gap:8px}
     header h1{display:none}
     .toolbar{padding:8px 12px;gap:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
     .toolbar::-webkit-scrollbar{display:none}
     .tb{height:34px;padding:0 11px;font-size:12.5px}
+    #collabText{display:none}
+    .collab{gap:6px;margin-left:0}
     .hint{padding:6px 14px;font-size:11.5px}
     footer{padding:6px 14px;font-size:11px}
     footer .long{display:none}
@@ -137,8 +154,13 @@
   <div class="wordmark">lemnion<span>.</span></div>
   <h1><b>Workflow-builder</b> &nbsp;·&nbsp; sleep, verbind, exporteer</h1>
   <div class="spacer"></div>
-  <button class="tb" id="btnExample" title="Het voorbeeld terugzetten">Voorbeeld</button>
-  <button class="tb" id="btnNew" title="Alles wissen en opnieuw beginnen">Leegmaken</button>
+  <div class="collab" id="collabBar" hidden>
+    <span class="cdot off" id="collabDot"></span>
+    <span id="collabText">Samenwerken</span>
+    <button class="tb primary" id="btnJoin">Samenwerken</button>
+    <button class="tb" id="btnShare" hidden>Deel-link</button>
+    <button class="tb" id="btnLeave" hidden>Stop</button>
+  </div>
 </header>
 
 <div class="toolbar">
@@ -166,10 +188,9 @@
   <button class="tb" id="btnSave">Bewaar</button>
   <button class="tb" id="btnOpen">Open</button>
   <input type="file" id="fileInput" accept="application/json,.json" hidden>
+  <button class="tb" id="btnExample" title="Het voorbeeld terugzetten">Voorbeeld</button>
+  <button class="tb" id="btnNew" title="Alles wissen en opnieuw beginnen">Leegmaken</button>
   <div class="spacer"></div>
-  <button class="tb" id="btnZoomOut" title="Kleiner">−</button>
-  <button class="tb" id="btnZoomIn" title="Groter">+</button>
-  <button class="tb" id="btnFit">Passend</button>
 </div>
 
 <div class="hint" id="hint">
@@ -185,13 +206,21 @@
   </div>
 </div>
 
+<div class="toast" id="toast"></div>
+
 <footer>
   <span class="pill" id="stat">0 stappen · 0 pijlen</span>
   <span class="long">Alles wordt automatisch bewaard in deze browser</span>
   <span class="spacer"></span>
+  <span class="zoomgroup">
+    <button class="tb" id="btnZoomOut" title="Kleiner">−</button>
+    <button class="tb" id="btnZoomIn" title="Groter">+</button>
+    <button class="tb" id="btnFit">Passend</button>
+  </span>
   <span class="long">Lemnion · Optimizing Every Watt</span>
 </footer>
 
+<script src="config.js"></script>
 <script>
 (function(){
   "use strict";
@@ -240,6 +269,7 @@
     sel = null; connectFrom = null;
     render();
     persist();
+    emit({t:'state.set', state});
   }
 
   function persist(){
@@ -438,6 +468,7 @@
     state.nodes.push(n);
     sel = {type:'node', id:n.id};
     render(); persist();
+    emit({t:'node.add', node:n});
     if(!o.noEdit) setTimeout(() => startEdit(n.id, false), 30);
     return n;
   }
@@ -446,21 +477,25 @@
     if(from === to) return;
     if(state.edges.some(e => e.from === from && e.to === to)) return;
     snapshot();
-    state.edges.push({id: eid(), from, to, label: ''});
+    const ed = {id: eid(), from, to, label: ''};
+    state.edges.push(ed);
     render(); persist();
+    emit({t:'edge.add', edge: ed});
   }
 
   function deleteSelection(){
     if(!sel) return;
     snapshot();
-    if(sel.type === 'node'){
-      state.edges = state.edges.filter(e => e.from !== sel.id && e.to !== sel.id);
-      state.nodes = state.nodes.filter(n => n.id !== sel.id);
+    const cur = sel;
+    if(cur.type === 'node'){
+      state.edges = state.edges.filter(e => e.from !== cur.id && e.to !== cur.id);
+      state.nodes = state.nodes.filter(n => n.id !== cur.id);
     } else {
-      state.edges = state.edges.filter(e => e.id !== sel.id);
+      state.edges = state.edges.filter(e => e.id !== cur.id);
     }
     sel = null; connectFrom = null;
     render(); persist();
+    emit(cur.type === 'node' ? {t:'node.del', id: cur.id} : {t:'edge.del', id: cur.id});
   }
 
   function tidy(){
@@ -474,6 +509,7 @@
       n.y = 100 + row * rowH;
     });
     render(); persist();
+    emit({t:'positions', positions: state.nodes.map(n => ({id:n.id, x:n.x, y:n.y}))});
   }
 
   /* ---------- editing ---------- */
@@ -502,6 +538,8 @@
       n.body = body;
       n.h = el.offsetHeight;
       drawEdges(); persist(); defaultHint(); updateSwatches();
+      emit({t:'node.upd', id, patch:{title:n.title, body:n.body}});
+      if(pendingRender){ pendingRender = false; render(); }
     };
     el.addEventListener('focusout', () => {
       setTimeout(() => { if(!el.contains(document.activeElement)) finish(); }, 0);
@@ -571,12 +609,17 @@
     drag.el.style.left = drag.n.x + 'px';
     drag.el.style.top = drag.n.y + 'px';
     drawEdges();
+    if(drag.moved && (!drag.lastEmit || performance.now() - drag.lastEmit > 90)){
+      drag.lastEmit = performance.now();
+      emit({t:'node.upd', id: drag.n.id, patch:{x: drag.n.x, y: drag.n.y}});
+    }
   });
 
   window.addEventListener('pointerup', () => {
     if(!drag) return;
     const n = drag.n;
     if(drag.moved){
+      emit({t:'node.upd', id: n.id, patch:{x:n.x, y:n.y}});
       // ruimte onder/naast de blokken vrijhouden
       const maxX = Math.max(...state.nodes.map(x => x.x + (x.w||W))) + 120;
       const maxY = Math.max(...state.nodes.map(x => x.y + (x.h||90))) + 120;
@@ -586,6 +629,7 @@
     }
     drag.el.classList.remove('dragging');
     drag = null;
+    if(pendingRender){ pendingRender = false; render(); }
   });
 
 
@@ -597,6 +641,7 @@
     snapshot();
     e.label = val.trim();
     drawEdges(); persist();
+    emit({t:'edge.upd', id: e.id, patch:{label: e.label}});
   }
 
   svg.addEventListener('pointerdown', ev => {
@@ -648,7 +693,7 @@
     sw.addEventListener('click', () => {
       const c = sw.dataset.c;
       const n = sel && sel.type === 'node' ? nodeById(sel.id) : null;
-      if(n){ snapshot(); n.color = c; render(); persist(); }
+      if(n){ snapshot(); n.color = c; render(); persist(); emit({t:'node.upd', id:n.id, patch:{color:c}}); }
       else { newColor = c; updateSwatches(); setHint('Nieuwe stappen krijgen deze kleur.'); }
     });
   });
@@ -662,6 +707,7 @@
     state = template();
     sel = null; connectFrom = null;
     render(); persist();
+    emit({t:'state.set', state});
     const maxY = Math.max(...state.nodes.map(n => n.y + (n.h||90))) + 120;
     canvas.style.height = Math.max(1100, maxY) + 'px';
     applyZoom(1);
@@ -673,6 +719,7 @@
     snapshot();
     state = {nodes:[], edges:[]}; sel = null; connectFrom = null;
     render(); persist();
+    emit({t:'state.set', state});
   });
 
   $('#btnSave').addEventListener('click', () => {
@@ -698,6 +745,7 @@
         state = data;
         sel = null; connectFrom = null;
         render(); persist();
+        emit({t:'state.set', state});
       }catch(err){ alert('Dit bestand kon ik niet lezen. Kies een eerder bewaard workflow-bestand.'); }
     };
     reader.readAsText(f);
@@ -726,6 +774,235 @@
     stage.scrollLeft = Math.max(0, (minX - 30) * zoom);
     stage.scrollTop = Math.max(0, (minY - 30) * zoom);
   });
+
+  /* ---------- samenwerken ---------- */
+  const COL = {ws:null, room:null, name:'', users:[], status:'off', retry:0, retryTimer:null};
+  let pendingRender = false;
+
+  function collabEnabled(){ return !!(window.WF_COLLAB && window.WF_COLLAB.ws); }
+
+  function emit(op){
+    if(!COL.ws || COL.ws.readyState !== 1) return;
+    try{ COL.ws.send(JSON.stringify({type:'op', op})); }catch(e){}
+  }
+
+  function toast(text){
+    const el = document.getElementById('toast');
+    if(!el) return;
+    el.textContent = text;
+    el.classList.add('show');
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.classList.remove('show'), 2200);
+  }
+
+  function setStatus(s){
+    COL.status = s;
+    const dot = document.getElementById('collabDot');
+    if(dot) dot.className = 'cdot ' + s;
+    renderCollabText();
+  }
+
+  function renderCollabText(){
+    const el = document.getElementById('collabText');
+    if(!el) return;
+    if(!COL.room){ el.textContent = 'Samenwerken'; return; }
+    if(COL.status === 'connecting'){ el.textContent = 'Verbinden…'; return; }
+    if(COL.status !== 'on'){ el.textContent = 'Niet verbonden'; return; }
+    const others = COL.users.filter(n => n !== COL.name);
+    if(!others.length) el.textContent = 'Alleen jij';
+    else if(others.length === 1) el.textContent = others[0] + ' is er ook';
+    else el.textContent = others.slice(0,3).join(', ') + ' zijn er ook';
+  }
+
+  function showCollab(on){
+    document.getElementById('btnJoin').hidden = on;
+    document.getElementById('btnShare').hidden = !on;
+    document.getElementById('btnLeave').hidden = !on;
+    document.getElementById('collabBar').hidden = false;
+  }
+
+  function shareLink(){
+    return location.origin + location.pathname + '?room=' + encodeURIComponent(COL.room);
+  }
+
+  function legacyCopy(text){
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-1000px';
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    let ok = false;
+    try{ ok = document.execCommand('copy'); }catch(e){ ok = false; }
+    document.body.removeChild(ta);
+    return ok;
+  }
+
+  function copyShareLink(){
+    const link = shareLink();
+    const done = () => toast('Deel-link gekopieerd');
+    const fallback = () => {
+      if(legacyCopy(link)) done();
+      else window.prompt('Kopieer de link en stuur hem naar Melle:', link);
+    };
+    if(navigator.clipboard && window.isSecureContext){
+      navigator.clipboard.writeText(link).then(done).catch(fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  function scheduleRetry(){
+    if(!COL.room) return;
+    clearTimeout(COL.retryTimer);
+    const wait = Math.min(15000, 1200 * Math.pow(1.8, COL.retry++));
+    COL.retryTimer = setTimeout(openSocket, wait);
+  }
+
+  function openSocket(){
+    if(!COL.room || !collabEnabled()) return;
+    if(COL.ws){ try{ COL.ws.onclose = null; COL.ws.close(); }catch(e){} COL.ws = null; }
+    setStatus('connecting');
+    const sep = window.WF_COLLAB.ws.includes('?') ? '&' : '?';
+    let ws;
+    try{
+      ws = new WebSocket(window.WF_COLLAB.ws + sep + 'room=' + encodeURIComponent(COL.room) + '&name=' + encodeURIComponent(COL.name));
+    }catch(e){ setStatus('off'); scheduleRetry(); return; }
+    COL.ws = ws;
+
+    ws.onopen = () => { COL.retry = 0; setStatus('on'); };
+
+    ws.onmessage = ev => {
+      let msg; try{ msg = JSON.parse(ev.data); }catch(e){ return; }
+      if(msg.type === 'init'){
+        COL.users = msg.users || [];
+        if(msg.state && Array.isArray(msg.state.nodes) && msg.state.nodes.length){
+          state = msg.state;
+          sel = null; connectFrom = null;
+          if(!editingId) render();
+          persist();
+        } else if(state.nodes.length){
+          try{ ws.send(JSON.stringify({type:'seed', state})); }catch(e){}
+        }
+        renderCollabText();
+      } else if(msg.type === 'op'){
+        applyOp(msg.op);
+        renderCollabText();
+      } else if(msg.type === 'presence'){
+        COL.users = msg.users || [];
+        renderCollabText();
+      }
+    };
+
+    ws.onclose = () => {
+      COL.ws = null;
+      if(COL.room){ setStatus('off'); scheduleRetry(); }
+    };
+    ws.onerror = () => {};
+  }
+
+  function joinRoom(code, name){
+    if(!collabEnabled()) return;
+    COL.room = code;
+    COL.name = (name || localStorage.getItem('wf-name') || '').trim();
+    if(!COL.name){
+      const asked = window.prompt('Je naam (die zien anderen bovenin):', '');
+      COL.name = (asked || 'Gast').trim().slice(0, 24) || 'Gast';
+    }
+    try{ localStorage.setItem('wf-name', COL.name); }catch(e){}
+    const u = new URL(location.href);
+    u.searchParams.set('room', code);
+    window.history.replaceState(null, '', u);
+    showCollab(true);
+    openSocket();
+  }
+
+  function leaveRoom(){
+    COL.room = null;
+    clearTimeout(COL.retryTimer);
+    if(COL.ws){ try{ COL.ws.onclose = null; COL.ws.close(); }catch(e){} COL.ws = null; }
+    COL.users = [];
+    setStatus('off');
+    const u = new URL(location.href);
+    u.searchParams.delete('room');
+    window.history.replaceState(null, '', u);
+    showCollab(false);
+    document.getElementById('collabText').textContent = 'Samenwerken';
+  }
+
+  function newRoomCode(){
+    const abc = 'abcdefghijkmnpqrstuvwxyz23456789';
+    const bytes = new Uint8Array(9);
+    if(window.crypto && crypto.getRandomValues) crypto.getRandomValues(bytes);
+    else for(let i=0;i<9;i++) bytes[i] = Math.floor(Math.random()*256);
+    let out = '';
+    for(let i=0;i<9;i++) out += abc[bytes[i] % abc.length];
+    return out;
+  }
+
+  function safeRender(){
+    if(editingId || drag){ pendingRender = true; return; }
+    render();
+  }
+
+  function applyOp(op){
+    if(!op || typeof op.t !== 'string') return;
+    if(op.t === 'node.add'){
+      if(op.node && op.node.id && !nodeById(op.node.id)) state.nodes.push(op.node);
+      safeRender();
+    } else if(op.t === 'node.upd'){
+      const n = nodeById(op.id);
+      if(n){
+        Object.assign(n, op.patch || {});
+        const onlyMove = ('x' in (op.patch||{}) || 'y' in (op.patch||{})) && !('title' in op.patch) && !('body' in op.patch) && !('color' in op.patch);
+        const el = nodesEl.querySelector('[data-id="' + op.id + '"]');
+        if(onlyMove && el && !editingId){
+          el.style.left = n.x + 'px';
+          el.style.top = n.y + 'px';
+          drawEdges();
+        } else {
+          safeRender();
+        }
+      }
+    } else if(op.t === 'node.del'){
+      state.nodes = state.nodes.filter(n => n.id !== op.id);
+      state.edges = state.edges.filter(e => e.from !== op.id && e.to !== op.id);
+      if(sel && sel.type === 'node' && sel.id === op.id) sel = null;
+      safeRender();
+    } else if(op.t === 'edge.add'){
+      if(op.edge && op.edge.id && !edgeById(op.edge.id)) state.edges.push(op.edge);
+      drawEdges(); updateStats();
+    } else if(op.t === 'edge.upd'){
+      const e = edgeById(op.id);
+      if(e){ Object.assign(e, op.patch || {}); drawEdges(); }
+    } else if(op.t === 'edge.del'){
+      state.edges = state.edges.filter(e => e.id !== op.id);
+      if(sel && sel.type === 'edge' && sel.id === op.id) sel = null;
+      drawEdges(); updateStats();
+    } else if(op.t === 'positions'){
+      (op.positions || []).forEach(q => {
+        const n = nodeById(q.id);
+        if(n){ n.x = q.x; n.y = q.y; }
+      });
+      safeRender();
+    } else if(op.t === 'state.set'){
+      state = op.state;
+      sel = null; connectFrom = null;
+      safeRender();
+    }
+    persist();
+  }
+
+  if(collabEnabled()){
+    document.getElementById('collabBar').hidden = false;
+    document.getElementById('btnJoin').addEventListener('click', () => joinRoom(newRoomCode()));
+    document.getElementById('btnShare').addEventListener('click', copyShareLink);
+    document.getElementById('btnLeave').addEventListener('click', () => {
+      if(confirm('Samenwerken stoppen? Je diagram blijft lokaal bewaard.')) leaveRoom();
+    });
+  }
 
   /* ---------- PNG export ---------- */
   function roundRect(ctx, x, y, w, h, r){
@@ -917,6 +1194,11 @@
     applyZoom(1);
     fitWidth();
     defaultHint();
+
+    if(collabEnabled()){
+      const room = new URLSearchParams(location.search).get('room');
+      if(room && /^[A-Za-z0-9_-]{3,32}$/.test(room)) joinRoom(room);
+    }
 
     // testhaakjes
     window.WF = {
