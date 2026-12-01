@@ -30,14 +30,18 @@ function getRoom(code) {
   if (rooms.has(code)) return rooms.get(code);
   let state = emptyState();
   let rev = 0;
+  let title = '';
+  let updatedAt = null;
   try {
     const raw = JSON.parse(fs.readFileSync(roomFile(code), 'utf8'));
     if (raw && raw.state && Array.isArray(raw.state.nodes) && Array.isArray(raw.state.edges)) {
       state = raw.state;
       rev = Number(raw.rev) || 0;
+      title = typeof raw.title === 'string' ? raw.title : '';
+      updatedAt = raw.updatedAt || null;
     }
   } catch (e) {}
-  const room = { code, state, rev, clients: new Set(), timer: null };
+  const room = { code, state, rev, title, updatedAt, clients: new Set(), timer: null };
   rooms.set(code, room);
   return room;
 }
@@ -47,7 +51,8 @@ function persist(room) {
   room.timer = setTimeout(() => {
     const file = roomFile(room.code);
     try {
-      fs.writeFileSync(file + '.tmp', JSON.stringify({ state: room.state, rev: room.rev, updatedAt: new Date().toISOString() }));
+      room.updatedAt = new Date().toISOString();
+      fs.writeFileSync(file + '.tmp', JSON.stringify({ state: room.state, rev: room.rev, title: room.title || '', updatedAt: room.updatedAt }));
       fs.renameSync(file + '.tmp', file);
     } catch (e) {
       console.error('opslaan mislukt', room.code, e.message);
@@ -174,6 +179,12 @@ function applyOp(room, op) {
   return false;
 }
 
+function autoTitle(room) {
+  if (room.title) return;
+  const first = room.state.nodes[0];
+  if (first && first.title) room.title = first.title;
+}
+
 function names(room) {
   const out = [];
   room.clients.forEach((c) => {
@@ -202,8 +213,84 @@ function serveFile(res, name, type) {
   });
 }
 
+function sendJson(res, obj, status) {
+  const body = JSON.stringify(obj);
+  res.writeHead(status || 200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  res.end(body);
+}
+
+function readBody(req, cb) {
+  let data = '';
+  let size = 0;
+  req.on('data', (chunk) => {
+    size += chunk.length;
+    if (size > 20000) { req.destroy(); return; }
+    data += chunk;
+  });
+  req.on('end', () => {
+    try { cb(JSON.parse(data || '{}')); } catch (e) { cb(null); }
+  });
+}
+
+function roomSummary(code, room) {
+  return {
+    code,
+    title: room.title || (room.state.nodes[0] && room.state.nodes[0].title) || 'Naamloos',
+    updatedAt: room.updatedAt || null,
+    nodes: room.state.nodes.length,
+    edges: room.state.edges.length,
+    users: names(room)
+  };
+}
+
+function listRooms() {
+  const out = new Map();
+  try {
+    fs.readdirSync(DATA).filter((f) => f.endsWith('.json')).forEach((f) => {
+      const code = f.replace(/\.json$/, '');
+      if (!/^[A-Za-z0-9_-]{3,32}$/.test(code)) return;
+      try {
+        const room = getRoom(code);
+        out.set(code, roomSummary(code, room));
+      } catch (e) {}
+    });
+  } catch (e) {}
+  rooms.forEach((room, code) => out.set(code, roomSummary(code, room)));
+  return Array.from(out.values()).sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+}
+
+function deleteRoom(code) {
+  const room = rooms.get(code);
+  if (room) {
+    room.clients.forEach((c) => { try { c.close(1000, 'werkruimte verwijderd'); } catch (e) {} });
+    clearTimeout(room.timer);
+    rooms.delete(code);
+  }
+  try { fs.unlinkSync(roomFile(code)); } catch (e) {}
+}
+
 const server = http.createServer((req, res) => {
   const u = new URL(req.url, 'http://localhost');
+
+  if (u.pathname === '/api/rooms' && req.method === 'GET') return sendJson(res, { rooms: listRooms() });
+
+  const m = u.pathname.match(/^\/api\/rooms\/([A-Za-z0-9_-]{3,32})(\/title)?$/);
+  if (m) {
+    const code = m[1];
+    const room = getRoom(code);
+    if (req.method === 'DELETE' && !m[2]) { deleteRoom(code); return sendJson(res, { ok: true }); }
+    if (req.method === 'POST' && m[2]) {
+      return readBody(req, (body) => {
+        if (!body || typeof body.title !== 'string') return sendJson(res, { error: 'titel ontbreekt' }, 400);
+        room.title = body.title.trim().slice(0, 80) || 'Naamloos';
+        persist(room);
+        broadcast(room, { type: 'renamed', title: room.title }, null);
+        sendJson(res, { ok: true, title: room.title });
+      });
+    }
+    return sendJson(res, { error: 'niet toegestaan' }, 405);
+  }
+
   if (u.pathname === '/' || u.pathname === '/index.html') return serveFile(res, 'index.html', 'text/html; charset=utf-8');
   if (u.pathname === '/config.js') {
     res.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8', 'cache-control': 'no-cache' });
@@ -232,7 +319,7 @@ wss.on('connection', (ws, req) => {
   ws.isAlive = true;
   room.clients.add(ws);
 
-  send(ws, { type: 'init', room: code, state: room.state, rev: room.rev, users: names(room) });
+  send(ws, { type: 'init', room: code, title: room.title || '', state: room.state, rev: room.rev, users: names(room) });
   broadcast(room, { type: 'presence', users: names(room) }, null);
 
   ws.on('pong', () => { ws.isAlive = true; });
@@ -260,6 +347,7 @@ wss.on('connection', (ws, req) => {
       if (!next || !next.nodes.length) return;
       room.state = next;
       room.rev = 1;
+      autoTitle(room);
       persist(room);
       broadcast(room, { type: 'op', op: { t: 'state.set', state: next }, rev: room.rev, from: name }, ws);
       return;
@@ -268,6 +356,7 @@ wss.on('connection', (ws, req) => {
     if (msg.type === 'op') {
       if (!applyOp(room, msg.op)) return;
       room.rev += 1;
+      autoTitle(room);
       persist(room);
       broadcast(room, { type: 'op', op: msg.op, rev: room.rev, from: name }, ws);
     }

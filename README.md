@@ -15,6 +15,14 @@ Eén HTML-bestand waarmee je een workflow tekent: blokken met tekst, pijlen ertu
 
 Werkt op desktop en mobiel.
 
+## Documenten
+
+De knop **Documenten** in de werkbalk opent een lijst met alle workflows die op de server staan: naam, aantal blokken en pijlen, wanneer het laatst is bewerkt en wie er nu in zit.
+
+- **Nieuw** maakt een lege workflow.
+- Op een regel klikken opent die workflow (en je zit meteen samen in dezelfde).
+- **✎** wijzigt de naam, **×** verwijdert de workflow.
+
 ## Samenwerken
 
 De collab-versie draait op de Mac mini en is alleen bereikbaar via Tailscale:
