@@ -242,6 +242,18 @@ wss.on('connection', (ws, req) => {
     try { msg = JSON.parse(data.toString()); } catch (e) { return; }
     if (!msg || typeof msg !== 'object') return;
 
+    if (msg.type === 'cursor') {
+      const x = Number(msg.x), y = Number(msg.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      broadcast(room, {
+        type: 'cursor',
+        name,
+        x: Math.max(-5000, Math.min(20000, x)),
+        y: Math.max(-5000, Math.min(20000, y))
+      }, ws);
+      return;
+    }
+
     if (msg.type === 'seed') {
       if (room.state.nodes.length || room.rev > 0) return;
       const next = cleanState(msg.state);

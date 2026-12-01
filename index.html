@@ -121,6 +121,13 @@
   }
   footer .pill{background:var(--pale);color:var(--green);border-radius:999px;padding:3px 9px;font-weight:600}
   .collab{display:flex;align-items:center;gap:8px;margin-left:6px}
+  .peers{display:flex;align-items:center;gap:4px}
+  .peer{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:11px;font-weight:700;border:2px solid #fff;box-shadow:0 0 0 1px var(--line);font-family:Montserrat,sans-serif}
+  .peer.active{animation:peerpulse 1.6s ease-out}
+  @keyframes peerpulse{0%{box-shadow:0 0 0 1px var(--line),0 0 0 0 var(--c)}70%{box-shadow:0 0 0 1px var(--line),0 0 0 9px rgba(0,0,0,0)}100%{box-shadow:0 0 0 1px var(--line),0 0 0 0 rgba(0,0,0,0)}}
+  #cursors{position:absolute;inset:0;pointer-events:none}
+  .cursor{position:absolute;transform:translate(-3px,-3px);transition:left .09s linear,top .09s linear;will-change:left,top}
+  .cursor span{position:absolute;left:15px;top:15px;background:var(--c);color:#fff;font-size:11px;font-weight:600;padding:2px 7px;border-radius:6px;white-space:nowrap;box-shadow:0 2px 6px rgba(15,61,35,.18)}
   .cdot{width:9px;height:9px;border-radius:50%;background:#C9D3C7;flex:none}
   .cdot.on{background:var(--accent);box-shadow:0 0 0 3px rgba(127,191,58,.2)}
   .cdot.connecting{background:#D9A93A;animation:pulse 1.3s ease-in-out infinite}
@@ -163,6 +170,7 @@
   <div class="collab" id="collabBar" hidden>
     <span class="cdot off" id="collabDot"></span>
     <span id="collabText">Samenwerken</span>
+    <div class="peers" id="peers"></div>
     <button class="tb primary" id="btnJoin">Samenwerken</button>
     <button class="tb" id="btnShare" hidden>Deel-link</button>
     <button class="tb" id="btnLeave" hidden>Stop</button>
@@ -208,6 +216,7 @@
     <div id="canvas">
       <svg id="edges" xmlns="http://www.w3.org/2000/svg"></svg>
       <div id="nodes"></div>
+      <div id="cursors"></div>
     </div>
   </div>
 </div>
@@ -912,13 +921,116 @@
     renderCollabText();
   }
 
+  const PEERS = new Map();
+  const PEER_COLORS = ['#E4572E', '#2E86AB', '#8E44AD', '#C9890F', '#0F8B7E'];
+  const peerEls = new Map();
+
+  function colorFor(name){
+    let h = 0;
+    const s = String(name || '');
+    for(let i=0;i<s.length;i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+    return PEER_COLORS[h % PEER_COLORS.length];
+  }
+
+  function renderPeers(){
+    const wrap = document.getElementById('peers');
+    if(!wrap) return;
+    const now = Date.now();
+    const others = COL.users.filter(n => n !== COL.name);
+    wrap.innerHTML = '';
+    others.forEach(n => {
+      const p = PEERS.get(n);
+      const busy = p && p.activeUntil > now;
+      const d = document.createElement('div');
+      d.className = 'peer' + (busy ? ' active' : '');
+      d.style.setProperty('--c', colorFor(n));
+      d.style.background = colorFor(n);
+      d.textContent = (n.trim().charAt(0) || '?').toUpperCase();
+      d.title = n + (busy ? ' · werkt nu' : ' · is er');
+      wrap.appendChild(d);
+    });
+    [...PEERS.keys()].forEach(n => {
+      if(!COL.users.includes(n)){ PEERS.delete(n); removeCursor(n); }
+    });
+  }
+
+  function removeCursor(name){
+    const el = peerEls.get(name);
+    if(el){ el.remove(); peerEls.delete(name); }
+  }
+
+  function drawCursor(name){
+    const p = PEERS.get(name);
+    if(!p) return;
+    const layer = document.getElementById('cursors');
+    if(!layer) return;
+    let el = peerEls.get(name);
+    if(!el){
+      el = document.createElement('div');
+      el.className = 'cursor';
+      el.style.setProperty('--c', colorFor(name));
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('width', '18'); svg.setAttribute('height', '18'); svg.setAttribute('viewBox', '0 0 24 24');
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', 'M4 2 L20 12 L12 13.5 L9 21 Z');
+      path.setAttribute('fill', colorFor(name));
+      path.setAttribute('stroke', '#fff');
+      path.setAttribute('stroke-width', '1.4');
+      svg.appendChild(path);
+      const label = document.createElement('span');
+      label.textContent = name;
+      el.append(svg, label);
+      layer.appendChild(el);
+      peerEls.set(name, el);
+    }
+    el.style.left = p.x + 'px';
+    el.style.top = p.y + 'px';
+  }
+
+  function onCursorMsg(msg){
+    if(!msg || !msg.name || msg.name === COL.name) return;
+    const p = PEERS.get(msg.name) || {x:0, y:0, ts:0, activeUntil:0};
+    p.x = msg.x; p.y = msg.y; p.ts = Date.now();
+    PEERS.set(msg.name, p);
+    if(!COL.users.includes(msg.name)){ COL.users.push(msg.name); renderPeers(); }
+    drawCursor(msg.name);
+  }
+
+  function markActive(name){
+    if(!name || name === COL.name) return;
+    const p = PEERS.get(name) || {x:0, y:0, ts:0, activeUntil:0};
+    p.activeUntil = Date.now() + 2500;
+    PEERS.set(name, p);
+    renderPeers(); renderCollabText();
+    setTimeout(() => { renderPeers(); renderCollabText(); }, 2600);
+  }
+
+  let lastCursorSent = 0;
+  stage.addEventListener('pointermove', ev => {
+    if(!COL.ws || COL.ws.readyState !== 1) return;
+    const now = performance.now();
+    if(now - lastCursorSent < 90) return;
+    lastCursorSent = now;
+    const pt = clientToCanvas(ev.clientX, ev.clientY);
+    try{ COL.ws.send(JSON.stringify({type:'cursor', x: Math.round(pt.x), y: Math.round(pt.y)})); }catch(e){}
+  });
+
+  setInterval(() => {
+    const now = Date.now();
+    PEERS.forEach((p, name) => { if(now - p.ts > 5000) removeCursor(name); });
+  }, 2000);
+
   function renderCollabText(){
     const el = document.getElementById('collabText');
     if(!el) return;
     if(!COL.room){ el.textContent = 'Samenwerken'; return; }
     if(COL.status === 'connecting'){ el.textContent = 'Verbinden…'; return; }
     if(COL.status !== 'on'){ el.textContent = 'Niet verbonden'; return; }
+    const now = Date.now();
     const others = COL.users.filter(n => n !== COL.name);
+    const busy = others.filter(n => PEERS.get(n) && PEERS.get(n).activeUntil > now);
+    if(busy.length === 1){ el.textContent = busy[0] + ' werkt nu'; return; }
+    if(busy.length > 1){ el.textContent = busy.slice(0,2).join(' en ') + ' werken nu'; return; }
     if(!others.length) el.textContent = 'Alleen jij';
     else if(others.length === 1) el.textContent = others[0] + ' is er ook';
     else el.textContent = others.slice(0,3).join(', ') + ' zijn er ook';
@@ -996,6 +1108,7 @@
       let msg; try{ msg = JSON.parse(ev.data); }catch(e){ return; }
       if(msg.type === 'init'){
         COL.users = msg.users || [];
+        renderPeers();
         if(msg.state && Array.isArray(msg.state.nodes) && msg.state.nodes.length){
           state = msg.state;
           sel = null; connectFrom = null;
@@ -1005,12 +1118,17 @@
           try{ ws.send(JSON.stringify({type:'seed', state})); }catch(e){}
         }
         renderCollabText();
+        renderPeers();
       } else if(msg.type === 'op'){
         applyOp(msg.op);
+        if(msg.from) markActive(msg.from);
         renderCollabText();
       } else if(msg.type === 'presence'){
         COL.users = msg.users || [];
         renderCollabText();
+        renderPeers();
+      } else if(msg.type === 'cursor'){
+        onCursorMsg(msg);
       }
     };
 
