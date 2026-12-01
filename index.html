@@ -128,6 +128,12 @@
   #collabText{font-size:12.5px;color:var(--muted);white-space:nowrap}
   .zoomgroup{display:inline-flex;gap:6px;align-items:center}
   footer .tb{height:28px;padding:0 10px;font-size:12px}
+  .sharebox{position:fixed;inset:0;background:rgba(15,61,35,.45);display:flex;align-items:center;justify-content:center;padding:18px;z-index:120}
+  .sharecard{background:#fff;border-radius:16px;padding:20px;width:100%;max-width:460px;box-shadow:0 24px 60px rgba(15,61,35,.28)}
+  .sharecard h3{font-family:Montserrat,sans-serif;font-size:16px;margin:0 0 4px;color:var(--green)}
+  .sharecard p{margin:0 0 12px;font-size:13px;color:var(--muted)}
+  .sharecard input{width:100%;font:inherit;font-size:13px;padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;color:var(--green);background:var(--offwhite)}
+  .sharerow{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
   .toast{
     position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(12px);
     background:var(--green);color:#fff;padding:10px 18px;border-radius:999px;font-size:13px;font-weight:600;
@@ -207,6 +213,18 @@
 </div>
 
 <div class="toast" id="toast"></div>
+
+<div class="sharebox" id="shareBox" hidden>
+  <div class="sharecard">
+    <h3>Deel deze workflow</h3>
+    <p id="shareHint">Stuur deze link naar Melle. Wie de link opent, werkt in dezelfde workflow.</p>
+    <input id="shareInput" readonly>
+    <div class="sharerow">
+      <button class="tb" id="btnShareClose">Sluiten</button>
+      <button class="tb primary" id="btnCopyAgain">Kopieer</button>
+    </div>
+  </div>
+</div>
 
 <footer>
   <span class="pill" id="stat">0 stappen · 0 pijlen</span>
@@ -840,17 +858,25 @@
     return ok;
   }
 
+  function openShareBox(copied){
+    const box = document.getElementById('shareBox');
+    const input = document.getElementById('shareInput');
+    input.value = shareLink();
+    document.getElementById('shareHint').textContent = copied
+      ? 'Gekopieerd. Stuur de link naar Melle; wie hem opent, werkt in dezelfde workflow.'
+      : 'Kopieer de link hieronder en stuur hem naar Melle.';
+    box.hidden = false;
+    setTimeout(() => { input.focus(); input.select(); }, 30);
+  }
+
   function copyShareLink(){
     const link = shareLink();
-    const done = () => toast('Deel-link gekopieerd');
-    const fallback = () => {
-      if(legacyCopy(link)) done();
-      else window.prompt('Kopieer de link en stuur hem naar Melle:', link);
-    };
     if(navigator.clipboard && window.isSecureContext){
-      navigator.clipboard.writeText(link).then(done).catch(fallback);
+      navigator.clipboard.writeText(link)
+        .then(() => openShareBox(true))
+        .catch(() => openShareBox(legacyCopy(link)));
     } else {
-      fallback();
+      openShareBox(legacyCopy(link));
     }
   }
 
@@ -999,6 +1025,19 @@
     document.getElementById('collabBar').hidden = false;
     document.getElementById('btnJoin').addEventListener('click', () => joinRoom(newRoomCode()));
     document.getElementById('btnShare').addEventListener('click', copyShareLink);
+    document.getElementById('btnShareClose').addEventListener('click', () => { document.getElementById('shareBox').hidden = true; });
+    document.getElementById('btnCopyAgain').addEventListener('click', () => {
+      const input = document.getElementById('shareInput');
+      input.focus(); input.select();
+      if(navigator.clipboard && window.isSecureContext){
+        navigator.clipboard.writeText(input.value).then(() => toast('Gekopieerd')).catch(() => legacyCopy(input.value));
+      } else if(legacyCopy(input.value)) {
+        toast('Gekopieerd');
+      }
+    });
+    document.getElementById('shareBox').addEventListener('click', ev => {
+      if(ev.target.id === 'shareBox') ev.target.hidden = true;
+    });
     document.getElementById('btnLeave').addEventListener('click', () => {
       if(confirm('Samenwerken stoppen? Je diagram blijft lokaal bewaard.')) leaveRoom();
     });
