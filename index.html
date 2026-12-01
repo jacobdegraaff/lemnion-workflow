@@ -1,0 +1,935 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Workflow-builder · Lemnion</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --green:#0F3D23;
+    --accent:#7FBF3A;
+    --light:#B7E08A;
+    --pale:#E8F2DC;
+    --offwhite:#F5F7F2;
+    --line:#D8E3D5;
+    --muted:#556B58;
+    --radius:14px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{
+    margin:0;background:var(--offwhite);color:var(--green);
+    user-select:none;-webkit-user-select:none;
+    font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    display:flex;flex-direction:column;overflow:hidden;
+  }
+  header{
+    display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+    padding:14px 20px 10px;background:#fff;border-bottom:1px solid var(--line);
+  }
+  .wordmark{display:flex;align-items:baseline;gap:2px;font-family:Montserrat,sans-serif;font-weight:700;font-size:20px;letter-spacing:-.03em}
+  .wordmark span{color:var(--accent)}
+  header h1{font-family:Montserrat,sans-serif;font-size:15px;font-weight:600;margin:0;color:var(--muted);letter-spacing:.01em}
+  header h1 b{color:var(--green);font-weight:600}
+  .spacer{flex:1}
+  .toolbar{
+    display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+    padding:10px 20px;background:#fff;border-bottom:1px solid var(--line);
+  }
+  .tb{
+    display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 13px;
+    border-radius:999px;border:1.5px solid var(--line);background:#fff;color:var(--green);
+    font-family:Inter,sans-serif;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;
+    transition:background .15s,border-color .15s,color .15s;
+  }
+  .tb:hover{border-color:var(--accent);background:var(--pale)}
+  .tb.primary{background:var(--green);border-color:var(--green);color:#fff}
+  .tb.primary:hover{background:#155233;border-color:#155233}
+  .tb.active{background:var(--accent);border-color:var(--accent);color:var(--green)}
+  .tb svg{width:15px;height:15px;flex:none}
+  .divider{width:1px;height:24px;background:var(--line);margin:0 3px}
+  .swatches{display:flex;gap:5px;align-items:center}
+  .sw{width:26px;height:26px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1.5px var(--line);cursor:pointer;padding:0}
+  .sw[data-c=dark]{background:var(--green)}
+  .sw[data-c=accent]{background:var(--accent)}
+  .sw[data-c=light]{background:var(--pale)}
+  .sw[data-c=white]{background:#fff}
+  .sw.on{box-shadow:0 0 0 2px var(--green)}
+  .hint{
+    padding:7px 20px;background:#FBFCFA;border-bottom:1px solid var(--line);
+    font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:7px;min-height:33px;
+  }
+  .hint b{color:var(--green);font-weight:600}
+  #stage{
+    flex:1;overflow:auto;position:relative;background:
+      radial-gradient(circle, #DCE6D7 1px, transparent 1.2px) 0 0/22px 22px,
+      var(--offwhite);
+    -webkit-overflow-scrolling:touch;
+  }
+  #wrap{position:relative}
+  #canvas{
+    position:relative;width:1600px;height:1100px;transform-origin:0 0;
+    user-select:none;-webkit-user-select:none;
+  }
+  #edges{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+  #edges path.wire{fill:none;stroke:#8FA894;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+  #edges path.wire.sel{stroke:var(--accent);stroke-width:3}
+  #edges path.hit{fill:none;stroke:transparent;stroke-width:16;pointer-events:stroke;cursor:pointer}
+  #edges text{font-family:Inter,sans-serif;font-size:12px;font-weight:600;fill:var(--green);user-select:none}
+  #edges .labelbg{fill:#fff;stroke:var(--line);stroke-width:1;rx:6}
+  #nodes{position:absolute;inset:0}
+  .node{
+    position:absolute;width:250px;padding:14px 16px 15px;border-radius:var(--radius);
+    background:#fff;border:1.5px solid var(--line);cursor:grab;
+    box-shadow:0 1px 2px rgba(15,61,35,.05),0 6px 18px rgba(15,61,35,.05);
+    transition:box-shadow .15s,border-color .15s,transform .06s;
+    touch-action:none;
+  }
+  .node:hover{border-color:#B9CDB4}
+  .node.selected{border-color:var(--accent);box-shadow:0 0 0 3px rgba(127,191,58,.22),0 8px 20px rgba(15,61,35,.08)}
+  .node.dragging{cursor:grabbing;box-shadow:0 14px 30px rgba(15,61,35,.16);z-index:5}
+  .node .t{font-family:Montserrat,sans-serif;font-weight:600;font-size:15px;line-height:1.3;letter-spacing:-.01em;color:var(--green)}
+  .node .b{font-size:13px;line-height:1.45;color:var(--muted);margin-top:5px;white-space:pre-wrap;overflow-wrap:anywhere}
+  .node .b:empty{display:none}
+  .node .dot{
+    position:absolute;top:50%;right:-7px;width:13px;height:13px;margin-top:-6.5px;border-radius:50%;
+    background:#fff;border:2px solid #B9CDB4;opacity:0;transition:opacity .15s;pointer-events:none;
+  }
+  .node:hover .dot{opacity:1}
+  .node.c-dark{background:var(--green);border-color:var(--green)}
+  .node.c-dark .t{color:#fff}
+  .node.c-dark .b{color:var(--light)}
+  .node.c-accent{background:var(--accent);border-color:var(--accent)}
+  .node.c-accent .t{color:var(--green)}
+  .node.c-accent .b{color:#20452C}
+  .node.c-light{background:var(--pale);border-color:#C9DEBB}
+  .node.c-light .b{color:#3E5A46}
+  .node.c-white{background:#fff}
+  .node.editing{cursor:text;user-select:text;-webkit-user-select:text;border-color:var(--accent);box-shadow:0 0 0 3px rgba(127,191,58,.25)}
+  .node.editing [contenteditable]{outline:none;cursor:text;user-select:text;-webkit-user-select:text}
+  input,textarea{user-select:text;-webkit-user-select:text}
+  .node.connecting-source{border-color:var(--accent);box-shadow:0 0 0 3px rgba(127,191,58,.45)}
+  .star{position:absolute;top:5px;right:7px;font-size:11px;color:#9DB39F;opacity:0}
+  .node.selected .star{opacity:.9}
+  footer{
+    display:flex;align-items:center;gap:10px;padding:7px 20px;background:#fff;
+    border-top:1px solid var(--line);font-size:11.5px;color:var(--muted);flex-wrap:wrap;
+  }
+  footer .pill{background:var(--pale);color:var(--green);border-radius:999px;padding:3px 9px;font-weight:600}
+  @media (max-width:760px){
+    header{padding:10px 14px 8px;gap:8px}
+    header h1{display:none}
+    .toolbar{padding:8px 12px;gap:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+    .toolbar::-webkit-scrollbar{display:none}
+    .tb{height:34px;padding:0 11px;font-size:12.5px}
+    .hint{padding:6px 14px;font-size:11.5px}
+    footer{padding:6px 14px;font-size:11px}
+    footer .long{display:none}
+    #canvas{transform-origin:0 0}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="wordmark">lemnion<span>.</span></div>
+  <h1><b>Workflow-builder</b> &nbsp;·&nbsp; sleep, verbind, exporteer</h1>
+  <div class="spacer"></div>
+  <button class="tb" id="btnExample" title="Het voorbeeld terugzetten">Voorbeeld</button>
+  <button class="tb" id="btnNew" title="Alles wissen en opnieuw beginnen">Leegmaken</button>
+</header>
+
+<div class="toolbar">
+  <button class="tb primary" id="btnAdd">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+    Stap
+  </button>
+  <button class="tb" id="btnLink" title="Pijl maken tussen twee blokken">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M14 7l5 5-5 5"/></svg>
+    Pijl
+  </button>
+  <div class="divider"></div>
+  <div class="swatches" title="Kleur van het geselecteerde blok">
+    <button class="sw" data-c="dark" aria-label="Donkergroen"></button>
+    <button class="sw" data-c="accent" aria-label="Accentgroen"></button>
+    <button class="sw" data-c="light" aria-label="Lichtgroen"></button>
+    <button class="sw" data-c="white" aria-label="Wit"></button>
+  </div>
+  <div class="divider"></div>
+  <button class="tb" id="btnTidy">Netjes zetten</button>
+  <button class="tb" id="btnUndo" title="Ongedaan maken (⌘Z)">Ongedaan</button>
+  <button class="tb" id="btnDelete" title="Verwijder selectie (Delete)">Verwijder</button>
+  <div class="divider"></div>
+  <button class="tb" id="btnPng">PNG</button>
+  <button class="tb" id="btnSave">Bewaar</button>
+  <button class="tb" id="btnOpen">Open</button>
+  <input type="file" id="fileInput" accept="application/json,.json" hidden>
+  <div class="spacer"></div>
+  <button class="tb" id="btnZoomOut" title="Kleiner">−</button>
+  <button class="tb" id="btnZoomIn" title="Groter">+</button>
+  <button class="tb" id="btnFit">Passend</button>
+</div>
+
+<div class="hint" id="hint">
+  <span id="hintText">Dubbelklik of dubbeltik op een blok om de tekst te wijzigen · sleep een blok om te verplaatsen</span>
+</div>
+
+<div id="stage">
+  <div id="wrap">
+    <div id="canvas">
+      <svg id="edges" xmlns="http://www.w3.org/2000/svg"></svg>
+      <div id="nodes"></div>
+    </div>
+  </div>
+</div>
+
+<footer>
+  <span class="pill" id="stat">0 stappen · 0 pijlen</span>
+  <span class="long">Alles wordt automatisch bewaard in deze browser</span>
+  <span class="spacer"></span>
+  <span class="long">Lemnion · Optimizing Every Watt</span>
+</footer>
+
+<script>
+(function(){
+  "use strict";
+
+  const $ = s => document.querySelector(s);
+  const stage = $('#stage'), wrap = $('#wrap'), canvas = $('#canvas');
+  const nodesEl = $('#nodes'), svg = $('#edges');
+  const NS = 'http://www.w3.org/2000/svg';
+
+  const THEMES = {
+    dark:   {bg:'#0F3D23', border:'#0F3D23', t:'#FFFFFF', b:'#B7E08A'},
+    accent: {bg:'#7FBF3A', border:'#7FBF3A', t:'#0F3D23', b:'#20452C'},
+    light:  {bg:'#E8F2DC', border:'#C9DEBB', t:'#0F3D23', b:'#3E5A46'},
+    white:  {bg:'#FFFFFF', border:'#D8E3D5', t:'#0F3D23', b:'#556B58'}
+  };
+  const W = 250, NODE_GAP = 150;
+  const KEY = 'lemnion-workflow-v1';
+
+  let state = {nodes:[], edges:[]};
+  let sel = null;              // {type:'node'|'edge', id}
+  let connectFrom = null;
+  let linkMode = false;
+  let editingId = null;
+  let newColor = 'white';
+  let zoom = 1;
+  let seq = 1;
+  let history = [];
+  let drag = null;
+  let lastTap = {id:null, t:0};
+  let lastEdgeTap = {id:null, t:0};
+
+  /* ---------- helpers ---------- */
+  function nid(){ return 'n' + (Date.now().toString(36)) + (seq++); }
+  function eid(){ return 'e' + (Date.now().toString(36)) + (seq++); }
+  function nodeById(id){ return state.nodes.find(n => n.id === id); }
+  function edgeById(id){ return state.edges.find(e => e.id === id); }
+  function clamp(v, lo, hi){ return Math.max(lo, Math.min(hi, v)); }
+
+  function snapshot(){
+    history.push(JSON.stringify(state));
+    if(history.length > 60) history.shift();
+  }
+  function undo(){
+    if(!history.length) return;
+    state = JSON.parse(history.pop());
+    sel = null; connectFrom = null;
+    render();
+    persist();
+  }
+
+  function persist(){
+    try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(e){}
+  }
+
+  function setHint(text){
+    $('#hintText').textContent = text;
+  }
+
+  function defaultHint(){
+    if(linkMode) setHint('Pijl-modus: klik op het blok waar de pijl begint, daarna op het blok waar hij eindigt.');
+    else setHint('Dubbelklik of dubbeltik op een blok om de tekst te wijzigen · sleep om te verplaatsen · dubbelklik op een pijl voor tekst');
+  }
+
+  /* ---------- geometry ---------- */
+  function edgePoints(a, b, off){
+    const ax=a.x, ay=a.y, aw=a.w||W, ah=a.h||80;
+    const bx=b.x, by=b.y, bw=b.w||W, bh=b.h||80;
+    off = off || 0;
+
+    if (bx >= ax + aw - 8) {                       // pijl loopt naar rechts
+      const sy=ay+ah/2+off, ey=by+bh/2+off, sx=ax+aw, ex=bx, mx=(sx+ex)/2;
+      return [[sx,sy],[mx,sy],[mx,ey],[ex,ey]];
+    }
+    if (by >= ay + ah - 8) {                       // pijl loopt naar beneden
+      const sx=ax+aw/2+off, sy=ay+ah, ex=bx+bw/2+off, ey=by, my=(sy+ey)/2;
+      return [[sx,sy],[sx,my],[ex,my],[ex,ey]];
+    }
+    if (by + bh <= ay + 8) {                       // pijl loopt naar boven
+      const sx=ax+aw/2+off, sy=ay, ex=bx+bw/2+off, ey=by+bh, my=(sy+ey)/2;
+      return [[sx,sy],[sx,my],[ex,my],[ex,ey]];
+    }
+    // doel ligt links
+    const sy=ay+ah/2+off, ey=by+bh/2+off, sx=ax, ex=bx+bw, mx=(sx+ex)/2;
+    return [[sx,sy],[mx,sy],[mx,ey],[ex,ey]];
+  }
+
+  function edgeGeom(e){
+    const a = nodeById(e.from), b = nodeById(e.to);
+    if(!a || !b) return null;
+    const rev = state.edges.find(x => x.from === e.to && x.to === e.from);
+    const off = rev ? (e.id < rev.id ? -20 : 20) : 0;
+    return {pts: edgePoints(a, b, off), a, b};
+  }
+
+  function pathD(pts){
+    let d = 'M' + pts[0][0] + ' ' + pts[0][1];
+    for(let i=1;i<pts.length;i++) d += ' L' + pts[i][0] + ' ' + pts[i][1];
+    return d;
+  }
+
+  // label staat op het eerste segment; meerdere pijlen uit hetzelfde blok
+  // krijgen elk een eigen hoogte zodat teksten elkaar niet overlappen
+  function labelPos(e, pts){
+    const sib = state.edges.filter(x => x.from === e.from);
+    const idx = Math.max(0, sib.findIndex(x => x.id === e.id));
+    const n = Math.max(1, sib.length);
+    const a = pts[0], b = pts[1] || pts[0];
+    let lx = a[0] + (b[0]-a[0]) * 0.5;
+    let ly = a[1] + (b[1]-a[1]) * 0.5;
+    const vertical = Math.abs(b[0]-a[0]) < Math.abs(b[1]-a[1]);
+    const shift = (idx - (n-1)/2) * 28;
+    if(vertical) lx += shift; else { ly += shift; lx += 8; }
+    return [lx, ly];
+  }
+
+  /* ---------- render ---------- */
+  function render(){
+    // meet hoogtes van bestaande blokken niet kwijt: teken eerst, meet daarna
+    nodesEl.innerHTML = '';
+    state.nodes.forEach(n => {
+      const el = document.createElement('div');
+      el.className = 'node c-' + (n.color || 'white');
+      el.dataset.id = n.id;
+      el.style.left = n.x + 'px';
+      el.style.top = n.y + 'px';
+      el.style.width = (n.w || W) + 'px';
+
+      const t = document.createElement('div');
+      t.className = 't';
+      t.textContent = n.title || '';
+      const b = document.createElement('div');
+      b.className = 'b';
+      b.textContent = n.body || '';
+      const dot = document.createElement('div');
+      dot.className = 'dot';
+      el.append(t, b, dot);
+      nodesEl.appendChild(el);
+    });
+
+    // meet
+    state.nodes.forEach(n => {
+      const el = nodesEl.querySelector('[data-id="' + n.id + '"]');
+      if(el){ n.h = el.offsetHeight; n.w = el.offsetWidth; }
+    });
+
+    drawEdges();
+    updateSelection();
+    updateStats();
+    updateSwatches();
+  }
+
+  function drawEdges(){
+    svg.innerHTML = '';
+    // defs: pijlpunt
+    const defs = document.createElementNS(NS,'defs');
+    defs.innerHTML =
+      '<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">' +
+      '<path d="M0 0 L10 5 L0 10 z" fill="#8FA894"/></marker>' +
+      '<marker id="ahA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse">' +
+      '<path d="M0 0 L10 5 L0 10 z" fill="#7FBF3A"/></marker>';
+    svg.appendChild(defs);
+
+    state.edges.forEach(e => {
+      const geom = edgeGeom(e);
+      if(!geom) return;
+      const pts = geom.pts;
+      const isSel = sel && sel.type === 'edge' && sel.id === e.id;
+
+      const hit = document.createElementNS(NS,'path');
+      hit.setAttribute('d', pathD(pts));
+      hit.setAttribute('class','hit');
+      hit.dataset.id = e.id;
+      svg.appendChild(hit);
+
+      const p = document.createElementNS(NS,'path');
+      p.setAttribute('d', pathD(pts));
+      p.setAttribute('class', 'wire' + (isSel ? ' sel' : ''));
+      p.setAttribute('marker-end', isSel ? 'url(#ahA)' : 'url(#ah)');
+      svg.appendChild(p);
+
+      if(e.label){
+        const [mx,my] = labelPos(e, pts);
+        const g = document.createElementNS(NS,'g');
+        const tw = Math.max(24, e.label.length * 7.4 + 14);
+        const rect = document.createElementNS(NS,'rect');
+        rect.setAttribute('x', mx - tw/2); rect.setAttribute('y', my - 11);
+        rect.setAttribute('width', tw); rect.setAttribute('height', 22);
+        rect.setAttribute('rx', 6); rect.setAttribute('fill','#fff');
+        rect.setAttribute('stroke','#D8E3D5');
+        const tx = document.createElementNS(NS,'text');
+        tx.setAttribute('x', mx); tx.setAttribute('y', my + 4);
+        tx.setAttribute('text-anchor','middle');
+        tx.textContent = e.label;
+        g.append(rect, tx);
+        svg.appendChild(g);
+      }
+    });
+  }
+
+  function updateStats(){
+    $('#stat').textContent = state.nodes.length + (state.nodes.length === 1 ? ' stap' : ' stappen') +
+      ' · ' + state.edges.length + (state.edges.length === 1 ? ' pijl' : ' pijlen');
+  }
+
+  function updateSwatches(){
+    const n = sel && sel.type === 'node' ? nodeById(sel.id) : null;
+    document.querySelectorAll('.sw').forEach(sw => {
+      sw.classList.toggle('on', (n ? n.color : newColor) === sw.dataset.c);
+    });
+  }
+
+  function updateSelection(){
+    nodesEl.querySelectorAll('.node').forEach(el => {
+      el.classList.toggle('selected', !!(sel && sel.type === 'node' && sel.id === el.dataset.id));
+      el.classList.toggle('connecting-source', connectFrom === el.dataset.id);
+    });
+    if(sel && sel.type === 'edge') drawEdges();
+    updateSwatches();
+  }
+
+  /* ---------- actions ---------- */
+  function addNode(opts){
+    snapshot();
+    const o = opts || {};
+    let px = o.x, py = o.y;
+    if(px == null || py == null){
+      const base = (sel && sel.type === 'node') ? nodeById(sel.id) : null;
+      if(base){ px = base.x; py = base.y + (base.h || 90) + 60; }
+      else {
+        const lowest = state.nodes.reduce((m, n) => Math.max(m, n.y + (n.h || 90)), 60);
+        px = state.nodes.length ? state.nodes[0].x : 140;
+        py = state.nodes.length ? lowest + 60 : 110;
+      }
+    }
+    const n = {
+      id: nid(),
+      x: px,
+      y: py,
+      w: W,
+      title: o.title || 'Nieuwe stap',
+      body: o.body || 'Klik om tekst toe te voegen',
+      color: o.color || newColor
+    };
+    state.nodes.push(n);
+    sel = {type:'node', id:n.id};
+    render(); persist();
+    if(!o.noEdit) setTimeout(() => startEdit(n.id, false), 30);
+    return n;
+  }
+
+  function connect(from, to){
+    if(from === to) return;
+    if(state.edges.some(e => e.from === from && e.to === to)) return;
+    snapshot();
+    state.edges.push({id: eid(), from, to, label: ''});
+    render(); persist();
+  }
+
+  function deleteSelection(){
+    if(!sel) return;
+    snapshot();
+    if(sel.type === 'node'){
+      state.edges = state.edges.filter(e => e.from !== sel.id && e.to !== sel.id);
+      state.nodes = state.nodes.filter(n => n.id !== sel.id);
+    } else {
+      state.edges = state.edges.filter(e => e.id !== sel.id);
+    }
+    sel = null; connectFrom = null;
+    render(); persist();
+  }
+
+  function tidy(){
+    if(!state.nodes.length) return;
+    snapshot();
+    const cols = state.nodes.length <= 8 ? 1 : 3;
+    const colW = W + 90, rowH = 150;
+    state.nodes.forEach((n, i) => {
+      const col = i % cols, row = Math.floor(i / cols);
+      n.x = 120 + col * colW;
+      n.y = 100 + row * rowH;
+    });
+    render(); persist();
+  }
+
+  /* ---------- editing ---------- */
+  function startEdit(id, record){
+    const n = nodeById(id); if(!n) return;
+    const el = nodesEl.querySelector('[data-id="' + id + '"]'); if(!el) return;
+    const t = el.querySelector('.t'), b = el.querySelector('.b');
+    if(record !== false) snapshot();
+    editingId = id;
+    el.classList.add('editing');
+    t.contentEditable = 'true'; b.contentEditable = 'true';
+    setHint('Typ de tekst · klik naast het blok om te bewaren');
+    const r = document.createRange();
+    r.selectNodeContents(t);
+    const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+    t.focus();
+
+    const finish = () => {
+      if(editingId !== id) return;
+      editingId = null;
+      t.contentEditable = 'false'; b.contentEditable = 'false';
+      el.classList.remove('editing');
+      const title = t.innerText.replace(/\u00a0/g,' ').trim();
+      const body = b.innerText.replace(/\u00a0/g,' ').replace(/\n{3,}/g,'\n\n').trim();
+      n.title = title || 'Stap';
+      n.body = body;
+      n.h = el.offsetHeight;
+      drawEdges(); persist(); defaultHint(); updateSwatches();
+    };
+    el.addEventListener('focusout', () => {
+      setTimeout(() => { if(!el.contains(document.activeElement)) finish(); }, 0);
+    });
+    el.addEventListener('keydown', ev => {
+      if(ev.key === 'Enter' && !ev.shiftKey && ev.target === t){ ev.preventDefault(); b.focus(); }
+      if(ev.key === 'Escape'){ ev.preventDefault(); el.blur(); finish(); }
+    });
+    el.addEventListener('input', () => {
+      n.h = el.offsetHeight;
+      drawEdges();
+    });
+  }
+
+  /* ---------- interaction ---------- */
+  function clientToCanvas(clientX, clientY){
+    const r = canvas.getBoundingClientRect();
+    return {x: (clientX - r.left)/zoom, y: (clientY - r.top)/zoom};
+  }
+
+  nodesEl.addEventListener('pointerdown', ev => {
+    const el = ev.target.closest('.node');
+    if(!el) return;
+    const id = el.dataset.id;
+    if(editingId) { if(editingId === id) return; return; }
+
+    if(linkMode){
+      ev.preventDefault();
+      if(!connectFrom){ connectFrom = id; updateSelection(); setHint('Nu klikken op het blok waar de pijl naartoe moet.'); }
+      else if(connectFrom === id){ connectFrom = null; updateSelection(); defaultHint(); }
+      else { const from = connectFrom; connectFrom = null; linkMode = false; $('#btnLink').classList.remove('active'); connect(from, id); defaultHint(); }
+      return;
+    }
+
+    ev.preventDefault();
+    sel = {type:'node', id};
+    updateSelection();
+
+    const now = performance.now();
+    if(lastTap.id === id && now - lastTap.t < 550){
+      lastTap = {id:null, t:0};
+      startEdit(id);
+      return;
+    }
+    lastTap = {id, t:now};
+
+    const n = nodeById(id);
+    const start = clientToCanvas(ev.clientX, ev.clientY);
+    const orig = {x:n.x, y:n.y};
+    let moved = false;
+    drag = {n, el, start, orig, moved:false};
+
+    el.classList.add('dragging');
+    el.setPointerCapture?.(ev.pointerId);
+  });
+
+  window.addEventListener('pointermove', ev => {
+    if(!drag) return;
+    const p = clientToCanvas(ev.clientX, ev.clientY);
+    const dx = p.x - drag.start.x, dy = p.y - drag.start.y;
+    if(Math.abs(dx) + Math.abs(dy) > 2 && !drag.moved){
+      drag.moved = true;
+      snapshot();
+    }
+    drag.n.x = Math.max(0, Math.round(drag.orig.x + dx));
+    drag.n.y = Math.max(0, Math.round(drag.orig.y + dy));
+    drag.el.style.left = drag.n.x + 'px';
+    drag.el.style.top = drag.n.y + 'px';
+    drawEdges();
+  });
+
+  window.addEventListener('pointerup', () => {
+    if(!drag) return;
+    const n = drag.n;
+    if(drag.moved){
+      // ruimte onder/naast de blokken vrijhouden
+      const maxX = Math.max(...state.nodes.map(x => x.x + (x.w||W))) + 120;
+      const maxY = Math.max(...state.nodes.map(x => x.y + (x.h||90))) + 120;
+      canvas.style.width = Math.max(1600, maxX) + 'px';
+      canvas.style.height = Math.max(1100, maxY) + 'px';
+      persist();
+    }
+    drag.el.classList.remove('dragging');
+    drag = null;
+  });
+
+
+  // selectie / pijl aanklikken
+  function editEdgeLabel(id){
+    const e = edgeById(id); if(!e) return;
+    const val = window.prompt('Tekst op deze pijl (laat leeg om te wissen):', e.label || '');
+    if(val === null) return;
+    snapshot();
+    e.label = val.trim();
+    drawEdges(); persist();
+  }
+
+  svg.addEventListener('pointerdown', ev => {
+    const hit = ev.target.closest('path.hit');
+    if(!hit) return;
+    const id = hit.dataset.id;
+    sel = {type:'edge', id: id};
+    nodesEl.querySelectorAll('.node').forEach(el => el.classList.remove('selected'));
+
+    const now = performance.now();
+    if(lastEdgeTap.id === id && now - lastEdgeTap.t < 550){
+      lastEdgeTap = {id:null, t:0};
+      editEdgeLabel(id);
+      return;
+    }
+    lastEdgeTap = {id, t:now};
+
+    drawEdges(); updateSwatches();
+  });
+
+  stage.addEventListener('pointerdown', ev => {
+    if(ev.target.closest('.node') || ev.target.closest('path.hit')) return;
+    sel = null;
+    if(connectFrom){ connectFrom = null; linkMode = false; $('#btnLink').classList.remove('active'); defaultHint(); }
+    updateSelection(); drawEdges();
+  });
+
+  document.addEventListener('keydown', ev => {
+    if(editingId) return;
+    const tag = (document.activeElement && document.activeElement.tagName) || '';
+    if(tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if(ev.key === 'Delete' || ev.key === 'Backspace'){ ev.preventDefault(); deleteSelection(); }
+    if((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'z'){ ev.preventDefault(); undo(); }
+    if(ev.key === 'Escape'){ sel = null; connectFrom = null; linkMode = false; $('#btnLink').classList.remove('active'); updateSelection(); drawEdges(); defaultHint(); }
+  });
+
+  /* ---------- toolbar ---------- */
+  $('#btnAdd').addEventListener('click', () => addNode({}));
+
+  $('#btnLink').addEventListener('click', () => {
+    linkMode = !linkMode;
+    connectFrom = null;
+    $('#btnLink').classList.toggle('active', linkMode);
+    defaultHint();
+    updateSelection();
+  });
+
+  document.querySelectorAll('.sw').forEach(sw => {
+    sw.addEventListener('click', () => {
+      const c = sw.dataset.c;
+      const n = sel && sel.type === 'node' ? nodeById(sel.id) : null;
+      if(n){ snapshot(); n.color = c; render(); persist(); }
+      else { newColor = c; updateSwatches(); setHint('Nieuwe stappen krijgen deze kleur.'); }
+    });
+  });
+
+  $('#btnDelete').addEventListener('click', deleteSelection);
+  $('#btnTidy').addEventListener('click', tidy);
+  $('#btnUndo').addEventListener('click', undo);
+
+  $('#btnExample').addEventListener('click', () => {
+    snapshot();
+    state = template();
+    sel = null; connectFrom = null;
+    render(); persist();
+    const maxY = Math.max(...state.nodes.map(n => n.y + (n.h||90))) + 120;
+    canvas.style.height = Math.max(1100, maxY) + 'px';
+    applyZoom(1);
+    stage.scrollTo(0, 0);
+  });
+
+  $('#btnNew').addEventListener('click', () => {
+    if(!confirm('Alles wissen en met een leeg canvas beginnen?')) return;
+    snapshot();
+    state = {nodes:[], edges:[]}; sel = null; connectFrom = null;
+    render(); persist();
+  });
+
+  $('#btnSave').addEventListener('click', () => {
+    const data = JSON.stringify(state, null, 2);
+    const blob = new Blob([data], {type:'application/json'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'workflow-' + new Date().toISOString().slice(0,10) + '.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  });
+
+  $('#btnOpen').addEventListener('click', () => $('#fileInput').click());
+  $('#fileInput').addEventListener('change', ev => {
+    const f = ev.target.files && ev.target.files[0];
+    if(!f) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try{
+        const data = JSON.parse(reader.result);
+        if(!Array.isArray(data.nodes) || !Array.isArray(data.edges)) throw new Error('ongeldig bestand');
+        snapshot();
+        state = data;
+        sel = null; connectFrom = null;
+        render(); persist();
+      }catch(err){ alert('Dit bestand kon ik niet lezen. Kies een eerder bewaard workflow-bestand.'); }
+    };
+    reader.readAsText(f);
+    ev.target.value = '';
+  });
+
+  /* ---------- zoom ---------- */
+  function applyZoom(z){
+    zoom = clamp(z, .4, 1.6);
+    canvas.style.transform = 'scale(' + zoom + ')';
+    const w = parseFloat(canvas.style.width) || 1600;
+    const h = parseFloat(canvas.style.height) || 1100;
+    wrap.style.width = (w * zoom) + 'px';
+    wrap.style.height = (h * zoom) + 'px';
+  }
+  $('#btnZoomIn').addEventListener('click', () => applyZoom(zoom + .1));
+  $('#btnZoomOut').addEventListener('click', () => applyZoom(zoom - .1));
+  $('#btnFit').addEventListener('click', () => {
+    if(!state.nodes.length) return;
+    const minX = Math.min(...state.nodes.map(n => n.x));
+    const maxX = Math.max(...state.nodes.map(n => n.x + (n.w||W)));
+    const minY = Math.min(...state.nodes.map(n => n.y));
+    const maxY = Math.max(...state.nodes.map(n => n.y + (n.h||90)));
+    const z = Math.min((stage.clientWidth - 24)/(maxX - minX + 60), (stage.clientHeight - 24)/(maxY - minY + 60));
+    applyZoom(Math.min(1, Math.max(.4, z)));
+    stage.scrollLeft = Math.max(0, (minX - 30) * zoom);
+    stage.scrollTop = Math.max(0, (minY - 30) * zoom);
+  });
+
+  /* ---------- PNG export ---------- */
+  function roundRect(ctx, x, y, w, h, r){
+    ctx.beginPath();
+    ctx.moveTo(x+r, y);
+    ctx.arcTo(x+w, y, x+w, y+h, r);
+    ctx.arcTo(x+w, y+h, x, y+h, r);
+    ctx.arcTo(x, y+h, x, y, r);
+    ctx.arcTo(x, y, x+w, y, r);
+    ctx.closePath();
+  }
+
+  function wrapLines(ctx, text, maxWidth){
+    const out = [];
+    String(text || '').split('\n').forEach(par => {
+      if(!par.trim()){ out.push(''); return; }
+      let line = '';
+      par.split(/\s+/).forEach(word => {
+        const test = line ? line + ' ' + word : word;
+        if(ctx.measureText(test).width > maxWidth && line){ out.push(line); line = word; }
+        else line = test;
+      });
+      if(line) out.push(line);
+    });
+    return out;
+  }
+
+  function drawArrow(ctx, pts, color){
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for(let i=1;i<pts.length;i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.stroke();
+    const a = pts[pts.length-2], b = pts[pts.length-1];
+    const ang = Math.atan2(b[1]-a[1], b[0]-a[0]);
+    const L = 11, Wd = 5.5;
+    ctx.beginPath();
+    ctx.moveTo(b[0], b[1]);
+    ctx.lineTo(b[0] - L*Math.cos(ang) + Wd*Math.sin(ang), b[1] - L*Math.sin(ang) - Wd*Math.cos(ang));
+    ctx.lineTo(b[0] - L*Math.cos(ang) - Wd*Math.sin(ang), b[1] - L*Math.sin(ang) + Wd*Math.cos(ang));
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  function renderCanvas(scale){
+    const pad = 60;
+    const maxX = Math.max(0, ...state.nodes.map(n => n.x + (n.w||W)));
+    const maxY = Math.max(0, ...state.nodes.map(n => n.y + (n.h||90)));
+    const minX = Math.min(...state.nodes.map(n => n.x), 0);
+    const minY = Math.min(...state.nodes.map(n => n.y), 0);
+    const w = Math.max(200, maxX - minX) + pad*2;
+    const h = Math.max(150, maxY - minY) + pad*2;
+
+    const cv = document.createElement('canvas');
+    cv.width = Math.ceil(w * scale);
+    cv.height = Math.ceil(h * scale);
+    const ctx = cv.getContext('2d');
+    ctx.scale(scale, scale);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, w, h);
+    ctx.translate(pad - minX, pad - minY);
+
+    // pijlen eerst
+    state.edges.forEach(e => {
+      const geom = edgeGeom(e);
+      if(!geom) return;
+      const pts = geom.pts;
+      drawArrow(ctx, pts, '#8FA894');
+      if(e.label){
+        const [mx,my] = labelPos(e, pts);
+        ctx.font = '600 12px Inter, sans-serif';
+        const tw = Math.max(24, ctx.measureText(e.label).width + 14);
+        roundRect(ctx, mx - tw/2, my - 11, tw, 22, 6);
+        ctx.fillStyle = '#fff'; ctx.fill();
+        ctx.strokeStyle = '#D8E3D5'; ctx.lineWidth = 1; ctx.stroke();
+        ctx.fillStyle = '#0F3D23'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(e.label, mx, my + .5);
+        ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      }
+    });
+
+    // blokken
+    state.nodes.forEach(n => {
+      const th = THEMES[n.color] || THEMES.white;
+      const x = n.x, y = n.y, nw = n.w || W, nh = n.h || 90, r = 14;
+      ctx.save();
+      ctx.shadowColor = 'rgba(15,61,35,.10)';
+      ctx.shadowBlur = 14; ctx.shadowOffsetY = 4;
+      roundRect(ctx, x, y, nw, nh, r);
+      ctx.fillStyle = th.bg; ctx.fill();
+      ctx.restore();
+      roundRect(ctx, x, y, nw, nh, r);
+      ctx.strokeStyle = th.border; ctx.lineWidth = 1.5; ctx.stroke();
+
+      ctx.save();
+      roundRect(ctx, x, y, nw, nh, r); ctx.clip();
+      let cy = y + 16;
+      ctx.fillStyle = th.t;
+      ctx.font = '600 15px Montserrat, Inter, sans-serif';
+      wrapLines(ctx, n.title, nw - 32).forEach(line => {
+        ctx.fillText(line, x + 16, cy + 12);
+        cy += 20;
+      });
+      if(n.body){
+        cy += 3;
+        ctx.fillStyle = th.b;
+        ctx.font = '400 13px Inter, sans-serif';
+        wrapLines(ctx, n.body, nw - 32).forEach(line => {
+          ctx.fillText(line, x + 16, cy + 10);
+          cy += 19;
+        });
+      }
+      ctx.restore();
+    });
+
+    return cv;
+  }
+
+  function exportPng(){
+    if(!state.nodes.length){ alert('Voeg eerst een paar stappen toe.'); return; }
+    const go = () => {
+      const cv = renderCanvas(2);
+      cv.toBlob(blob => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'workflow-' + new Date().toISOString().slice(0,10) + '.png';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      }, 'image/png');
+    };
+    if(document.fonts && document.fonts.ready) document.fonts.ready.then(go); else go();
+  }
+  $('#btnPng').addEventListener('click', exportPng);
+
+  function fitWidth(){
+    if(!state.nodes.length) return;
+    const minX = Math.min(...state.nodes.map(n => n.x));
+    const maxX = Math.max(...state.nodes.map(n => n.x + (n.w||W)));
+    const z = Math.min(1, Math.max(.4, (stage.clientWidth - 18) / (maxX - minX + 50)));
+    applyZoom(z);
+    stage.scrollLeft = Math.max(0, (minX - 26) * z);
+  }
+
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => applyZoom(zoom), 200);
+  });
+
+  /* ---------- opstarten ---------- */
+  function template(){
+    const n = (x,y,title,body,color) => ({id: nid(), x, y, w: W, title, body, color});
+    const a = n(140, 90,  'Aanvraag', 'Hotel of keten meldt zich aan', 'accent');
+    const b = n(140, 250, 'Intake', '20-minuten kennismaking: wensen, verbruik, contracten', 'white');
+    const c = n(140, 410, 'Analyse', 'Energieverbruik en contracten in kaart brengen', 'light');
+    const d = n(140, 570, 'Advies', 'Voorstel met besparing en aanpak, afgestemd op het hotel', 'dark');
+    const e = n(140, 730, 'Uitvoering', 'Implementatie, monitoring en bijsturen', 'light');
+    return {
+      nodes:[a,b,c,d,e],
+      edges:[
+        {id:eid(), from:a.id, to:b.id, label:''},
+        {id:eid(), from:b.id, to:c.id, label:''},
+        {id:eid(), from:c.id, to:d.id, label:''},
+        {id:eid(), from:d.id, to:e.id, label:''}
+      ]
+    };
+  }
+
+  function boot(){
+    let stored = null;
+    try{ stored = localStorage.getItem(KEY); }catch(e){}
+    if(stored){
+      try{ state = JSON.parse(stored); }catch(e){ state = template(); }
+    } else {
+      state = template();
+    }
+    if(!state.nodes || !state.edges) state = template();
+    // houd rekening met eerder bewaarde posities
+    const maxX = Math.max(1600, ...state.nodes.map(n => n.x + (n.w||W) + 120));
+    const maxY = Math.max(1100, ...state.nodes.map(n => n.y + (n.h||90) + 120));
+    canvas.style.width = maxX + 'px';
+    canvas.style.height = maxY + 'px';
+    render();
+    persist();
+    applyZoom(1);
+    fitWidth();
+    defaultHint();
+
+    // testhaakjes
+    window.WF = {
+      get state(){ return state; },
+      addNode, connect, deleteSelection, tidy, undo, render, exportPng,
+      exportDataURL(scale){ return renderCanvas(scale || 2).toDataURL('image/png'); },
+      reset(){ state = {nodes:[],edges:[]}; sel = null; render(); },
+      template
+    };
+  }
+
+  boot();
+})();
+</script>
+</body>
+</html>
