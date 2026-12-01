@@ -81,9 +81,9 @@
   #edges path.hit{fill:none;stroke:transparent;stroke-width:16;pointer-events:stroke;cursor:pointer}
   #edges text{font-family:Inter,sans-serif;font-size:12px;font-weight:600;fill:var(--green);user-select:none}
   #edges .labelbg{fill:#fff;stroke:var(--line);stroke-width:1;rx:6}
-  #nodes{position:absolute;inset:0}
+  #nodes{position:absolute;inset:0;pointer-events:none}
   .node{
-    position:absolute;width:250px;padding:14px 16px 15px;border-radius:var(--radius);
+    position:absolute;pointer-events:auto;width:250px;padding:14px 16px 15px;border-radius:var(--radius);
     background:#fff;border:1.5px solid var(--line);cursor:grab;
     box-shadow:0 1px 2px rgba(15,61,35,.05),0 6px 18px rgba(15,61,35,.05);
     transition:box-shadow .15s,border-color .15s,transform .06s;
@@ -300,7 +300,7 @@
 
   function defaultHint(){
     if(linkMode) setHint('Pijl-modus: klik op het blok waar de pijl begint, daarna op het blok waar hij eindigt.');
-    else setHint('Dubbelklik of dubbeltik op een blok om de tekst te wijzigen · sleep om te verplaatsen · dubbelklik op een pijl voor tekst');
+    else setHint('Stap voegt een blok toe met pijl vanaf het geselecteerde blok · dubbelklik om tekst te wijzigen · Pijl voor een eigen verbinding');
   }
 
   /* ---------- geometry ---------- */
@@ -465,8 +465,8 @@
     snapshot();
     const o = opts || {};
     let px = o.x, py = o.y;
+    const base = (sel && sel.type === 'node') ? nodeById(sel.id) : null;
     if(px == null || py == null){
-      const base = (sel && sel.type === 'node') ? nodeById(sel.id) : null;
       if(base){ px = base.x; py = base.y + (base.h || 90) + 60; }
       else {
         const lowest = state.nodes.reduce((m, n) => Math.max(m, n.y + (n.h || 90)), 60);
@@ -474,6 +474,20 @@
         py = state.nodes.length ? lowest + 60 : 110;
       }
     }
+    // zit er al iets op deze plek? schuif alles eronder naar beneden
+    const needH = 100;
+    let clash = 0;
+    state.nodes.forEach(o => {
+      const ow = o.w || W, oh = o.h || 90;
+      const horizontal = Math.min(px + W, o.x + ow) - Math.max(px, o.x) > 0;
+      const vertical = Math.min(py + needH, o.y + oh) - Math.max(py, o.y);
+      if(horizontal && vertical > clash) clash = vertical;
+    });
+    if(clash > 0){
+      const shift = clash + 30;
+      state.nodes.forEach(o => { if(o.y >= py - 1) o.y += shift; });
+    }
+
     const n = {
       id: nid(),
       x: px,
@@ -484,9 +498,16 @@
       color: o.color || newColor
     };
     state.nodes.push(n);
+    let newEdge = null;
+    if(base && !o.noLink){
+      newEdge = {id: eid(), from: base.id, to: n.id, label: ''};
+      state.edges.push(newEdge);
+    }
     sel = {type:'node', id:n.id};
     render(); persist();
     emit({t:'node.add', node:n});
+    if(newEdge) emit({t:'edge.add', edge:newEdge});
+    if(clash > 0) emit({t:'positions', positions: state.nodes.map(x => ({id:x.id, x:x.x, y:x.y}))});
     if(!o.noEdit) setTimeout(() => startEdit(n.id, false), 30);
     return n;
   }
@@ -678,12 +699,14 @@
     lastEdgeTap = {id, t:now};
 
     drawEdges(); updateSwatches();
+    setHint('Pijl geselecteerd · klik op Stap om hier een blok tussen te zetten · Verwijder haalt de pijl weg');
   });
 
   stage.addEventListener('pointerdown', ev => {
     if(ev.target.closest('.node') || ev.target.closest('path.hit')) return;
     sel = null;
-    if(connectFrom){ connectFrom = null; linkMode = false; $('#btnLink').classList.remove('active'); defaultHint(); }
+    if(connectFrom){ connectFrom = null; linkMode = false; $('#btnLink').classList.remove('active'); }
+    defaultHint();
     updateSelection(); drawEdges();
   });
 
@@ -697,7 +720,14 @@
   });
 
   /* ---------- toolbar ---------- */
-  $('#btnAdd').addEventListener('click', () => addNode({}));
+  $('#btnAdd').addEventListener('click', () => {
+    if(sel && sel.type === 'edge'){ insertOnEdge(sel.id); return; }
+    if(sel && sel.type === 'node'){
+      const out = state.edges.filter(e => e.from === sel.id);
+      if(out.length === 1){ insertOnEdge(out[0].id); return; }
+    }
+    addNode({});
+  });
 
   $('#btnLink').addEventListener('click', () => {
     linkMode = !linkMode;
@@ -792,6 +822,68 @@
     stage.scrollLeft = Math.max(0, (minX - 30) * zoom);
     stage.scrollTop = Math.max(0, (minY - 30) * zoom);
   });
+
+  function insertOnEdge(edgeId){
+    const e = edgeById(edgeId);
+    if(!e) return;
+    const a = nodeById(e.from), b = nodeById(e.to);
+    if(!a || !b) return;
+
+    snapshot();
+    const aw = a.w || W, bw = b.w || W, ah = a.h || 90, bh = b.h || 90;
+    const cx = (a.x + aw/2 + b.x + bw/2) / 2;
+    const cy = (a.y + ah/2 + b.y + bh/2) / 2;
+    const n = {
+      id: nid(),
+      x: Math.round(cx - W/2),
+      y: Math.round(cy - 48),
+      w: W,
+      title: 'Nieuwe stap',
+      body: 'Klik om tekst toe te voegen',
+      color: newColor
+    };
+    const vertical = Math.abs((b.y + bh/2) - (a.y + ah/2)) >= Math.abs((b.x + bw/2) - (a.x + aw/2));
+    const moved = [];
+    if(vertical) n.y = Math.max(n.y, a.y + ah + 26);
+    else n.x = Math.max(n.x, a.x + aw + 26);
+
+    if(vertical){
+      const overlap = Math.max(0, (a.y + ah) - n.y, (n.y + 98) - b.y);
+      if(overlap > 0){
+        const shift = overlap + 24;
+        state.nodes.forEach(o => {
+          if(o.id === a.id) return;
+          if(o.y >= b.y - 1){ o.y += shift; moved.push({id:o.id, x:o.x, y:o.y}); }
+        });
+      }
+    } else {
+      const overlap = Math.max(0, (a.x + aw) - n.x, (n.x + W) - b.x);
+      if(overlap > 0){
+        const shift = overlap + 24;
+        state.nodes.forEach(o => {
+          if(o.id === a.id) return;
+          if(o.x >= b.x - 1){ o.x += shift; moved.push({id:o.id, x:o.x, y:o.y}); }
+        });
+      }
+    }
+
+    state.nodes.push(n);
+    state.edges = state.edges.filter(x => x.id !== e.id);
+    const e1 = {id: eid(), from: a.id, to: n.id, label: e.label || ''};
+    const e2 = {id: eid(), from: n.id, to: b.id, label: ''};
+    state.edges.push(e1, e2);
+
+    sel = {type:'node', id:n.id};
+    render(); persist();
+
+    emit({t:'node.add', node:n});
+    emit({t:'edge.del', id: e.id});
+    emit({t:'edge.add', edge:e1});
+    emit({t:'edge.add', edge:e2});
+    if(moved.length) emit({t:'positions', positions: state.nodes.map(x => ({id:x.id, x:x.x, y:x.y}))});
+
+    setTimeout(() => startEdit(n.id, false), 30);
+  }
 
   /* ---------- samenwerken ---------- */
   const COL = {ws:null, room:null, name:'', users:[], status:'off', retry:0, retryTimer:null};

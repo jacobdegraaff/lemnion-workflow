@@ -20,8 +20,11 @@ Werkt op desktop en mobiel.
 De collab-versie draait op de Mac mini en is alleen bereikbaar via Tailscale:
 
 ```
-http://100.117.60.45:8095
+https://jacobs-mac-mini.tail46ba4a.ts.net     (https, geen poort)
+http://workflow.lemnion.nl:8095              (eigen naam, met poort)
 ```
+
+`.internal` werkt niet: dat domein bestaat alleen binnen een eigen DNS. Daarvoor is een split-DNS-regel in de Tailscale-admin nodig plus een DNS-server op poort 53 (root).
 
 1. Open de pagina en klik rechtsboven op **Samenwerken**. Je krijgt een eigen werkruimte.
 2. Klik op **Deel-link** en stuur die naar de ander. Wie de link opent, zit in dezelfde workflow.
